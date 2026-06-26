@@ -20,9 +20,9 @@
 name: Sync source teams → dynamics
 
 on:
-  # Run hourly as a fallback sync (near-real-time for most use cases)
-  schedule:
-    - cron: '0 * * * *'
+  # Fires when any org team member is added or removed.
+  membership:
+    types: [added, removed]
 
   # Manual trigger for immediate sync
   workflow_dispatch:
@@ -31,6 +31,9 @@ jobs:
   sync:
     name: Sync members to the dynamics team
     runs-on: ubuntu-latest
+
+    # Only filter on source teams if this is a membership event; always run on manual dispatch
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'membership' && contains(fromJSON('["c-dk","c-in","c-no","c-se","c-uk","c-us"]'), github.event.team.slug))
 
     steps:
       - name: Generate GitHub App token
