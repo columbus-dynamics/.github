@@ -1,0 +1,120 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SETUP (one-time, in the columbus-dynamics org)
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. Create (or reuse) a GitHub App in your org with these permissions:
+#      • Organization > Members: Read & write
+#
+# 2. Install the app on this repository (or org-wide).
+#
+# 3. In this repo, add:
+#      • Variable  APP_ID        → your GitHub App's numeric ID
+#      • Secret    APP_PRIVATE_KEY → the app's PEM private key (full content)
+#
+#    Settings → Secrets and variables → Actions → New repository secret / variable
+#
+# 4. Push this file to the default branch.
+#    The "membership" trigger is an org-level webhook — it fires for ALL teams
+#    in the org, so this workflow must live in a repo inside columbus-dynamics.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Sync source teams → dynamics
+
+on:
+  # Fires when any org team member is added or removed.
+  # The `if:` below filters to only our source teams.
+  membership:
+    types: [added, removed]
+
+  # Manual trigger for a full re-sync (useful after setup or bulk changes).
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Sync members to the dynamics team
+    runs-on: ubuntu-latest
+
+    # Skip runs that aren't triggered by one of our source teams.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      contains(
+        fromJSON('["c-dk","c-in","c-no","c-se","c-uk","c-us"]'),
+        github.event.team.slug
+      )
+
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Sync members
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ORG: columbus-dynamics
+          TARGET_TEAM: dynamics
+        run: |
+          set -euo pipefail
+
+          SOURCE_TEAMS=(c-dk c-in c-no c-se c-uk c-us)
+
+          # ── 1. Collect every member from all source teams ──────────────────
+          echo "=== Collecting members from source teams ==="
+          declare -A source_members
+
+          for team in "${SOURCE_TEAMS[@]}"; do
+            echo "  Reading: $team"
+            while IFS= read -r login; do
+              [[ -n "$login" ]] && source_members["$login"]=1
+            done < <(
+              gh api "orgs/$ORG/teams/$team/members" \
+                --paginate --jq '.[].login' 2>/dev/null || true
+            )
+          done
+
+          echo "  → ${#source_members[@]} unique member(s) across source teams"
+
+          # ── 2. Collect current members of the target team ──────────────────
+          echo "=== Collecting current members of '$TARGET_TEAM' ==="
+          declare -A target_members
+
+          while IFS= read -r login; do
+            [[ -n "$login" ]] && target_members["$login"]=1
+          done < <(
+            gh api "orgs/$ORG/teams/$TARGET_TEAM/members" \
+              --paginate --jq '.[].login'
+          )
+
+          echo "  → ${#target_members[@]} current member(s)"
+
+          # ── 3. Add members who are missing from the target team ───────────
+          echo "=== Adding missing members ==="
+          added=0
+          for login in "${!source_members[@]}"; do
+            if [[ -z "${target_members[$login]+x}" ]]; then
+              echo "  + $login"
+              gh api --method PUT \
+                "orgs/$ORG/teams/$TARGET_TEAM/memberships/$login" \
+                -f role=member --silent
+              (( added++ )) || true
+            fi
+          done
+          echo "  → Added $added member(s)"
+
+          # ── 4. Remove members no longer in any source team ─────────────────
+          echo "=== Removing stale members ==="
+          removed=0
+          for login in "${!target_members[@]}"; do
+            if [[ -z "${source_members[$login]+x}" ]]; then
+              echo "  - $login"
+              gh api --method DELETE \
+                "orgs/$ORG/teams/$TARGET_TEAM/memberships/$login" --silent
+              (( removed++ )) || true
+            fi
+          done
+          echo "  → Removed $removed member(s)"
+
+          echo "=== Done. +$added / -$removed ==="
