@@ -20,9 +20,9 @@
 name: Sync source teams → dynamics
 
 on:
-  # Run every 5 minutes for near-real-time sync (GitHub minimum)
+  # Run 4 times a day (midnight, 6am, noon, 6pm UTC)
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '0 0,6,12,18 * * *'
 
   # Manual trigger for immediate sync
   workflow_dispatch:
