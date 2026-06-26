@@ -34,17 +34,12 @@ jobs:
     runs-on: ubuntu-latest
 
     # Skip runs that aren't triggered by one of our source teams.
-    if: >
-      github.event_name == 'workflow_dispatch' ||
-      contains(
-        fromJSON('["c-dk","c-in","c-no","c-se","c-uk","c-us"]'),
-        github.event.team.slug
-      )
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["c-dk","c-in","c-no","c-se","c-uk","c-us"]'), github.event.team.slug)
 
     steps:
       - name: Generate GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v1
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
