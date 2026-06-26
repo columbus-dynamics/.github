@@ -20,6 +20,11 @@
 name: Sync source teams → dynamics
 
 on:
+  # Run every 15 minutes for near-real-time sync
+  schedule:
+    - cron: '*/15 * * * *'
+
+  # Manual trigger for immediate sync
   workflow_dispatch:
 
 jobs:
